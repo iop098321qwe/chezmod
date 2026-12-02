@@ -273,6 +273,8 @@ function chra() {
   while IFS= read -r managed_entry; do
     [ -z "$managed_entry" ] && continue
     [ "$managed_entry" = "$changelog_source" ] && continue
+    # Re-add skips modify scripts; their diffs may contain local app state.
+    [[ "${managed_entry##*/}" = modify_* ]] && continue
     diff_targets+=("$managed_entry")
   done <<< "$managed_output"
 
@@ -285,7 +287,8 @@ function chra() {
     echo "No file changes detected (with current diff filters)."
   else
     local diff_output
-    if ! diff_output="$(chezmoi diff --reverse -x scripts --source-path --no-pager -- "${diff_targets[@]}")"; then
+    # Managed entries are already listed individually, including directories.
+    if ! diff_output="$(chezmoi diff --reverse -x scripts --recursive=false --source-path --no-pager -- "${diff_targets[@]}")"; then
       echo "Error: diff preview command failed."
       return 1
     fi

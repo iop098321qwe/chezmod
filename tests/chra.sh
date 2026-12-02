@@ -16,8 +16,14 @@ source "$repo_root/cbc-module.sh"
 chezmoi() {
   case "$1" in
     source-path) printf '%s\n' "$fixture_source" ;;
-    managed) printf '%s/dot_config\n' "$fixture_source" ;;
-    diff) printf '%s' "$diff_text" ;;
+    managed)
+      printf '%s/dot_config\n' "$fixture_source"
+      printf '%s\n' "${extra_managed[@]}"
+      ;;
+    diff)
+      printf '%s\n' "$@" > "$case_dir/diff-args"
+      printf '%s' "$diff_text"
+      ;;
     execute-template) echo testhost ;;
     re-add) echo re-add >> "$calls" ;;
     *) echo "Unexpected chezmoi command: $*" >&2; return 1 ;;
@@ -61,6 +67,7 @@ fixture() {
   sync_response=1
   final_response=0
   diff_text='example reverse diff'
+  extra_managed=()
   git init -q --bare --initial-branch=shared "$case_dir/remote"
   git clone -q "$case_dir/remote" "$case_dir/other" 2>/dev/null
   echo base > "$case_dir/other/config"
@@ -276,9 +283,26 @@ test_no_diff() {
   contains "$prompts" 'No changes detected'
 }
 
+test_modifier_preview() {
+  fixture modifier-preview
+  local profile="$source_dir/dot_config/private_Notion"
+  local modifier="$profile/modify_private_state.json"
+  local ordinary_file="$source_dir/dot_config/ordinary.conf"
+  extra_managed=("$profile" "$modifier" "$ordinary_file")
+  run_chra
+  completed
+  grep -Fxq -- '--recursive=false' "$case_dir/diff-args"
+  grep -Fxq -- "$profile" "$case_dir/diff-args"
+  grep -Fxq -- "$ordinary_file" "$case_dir/diff-args"
+  if grep -Fxq -- "$modifier" "$case_dir/diff-args"; then
+    echo 'Modifier-managed file was passed to the preview' >&2
+    return 1
+  fi
+}
+
 for test in equal ahead behind diverged fetch_failure no_upstream missing_git \
   detached non_git conflicts dirty override unavailable_confirmation final_cancel \
-  final_unavailable override_unknown no_diff; do
+  final_unavailable override_unknown no_diff modifier_preview; do
   ( "test_$test" )
   printf 'PASS %s\n' "$test"
 done
